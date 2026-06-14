@@ -1,0 +1,273 @@
+-- redball.lua
+-- Игра RedBall для компьютера CC:Tweaked
+
+-- ===== НАСТРОЙКИ =====
+local WIDTH = 40          -- Ширина поля
+local HEIGHT = 15         -- Высота поля
+local PLAYER_CHAR = "●"   -- Символ игрока (красный шарик)
+local COLLECT_CHAR = "⭐"  -- Символ предмета (сокровище)
+local PLATFORM_CHAR = "█"  -- Символ платформы
+
+-- Цвета (CC:Tweaked)
+local RED = colors.red
+local YELLOW = colors.yellow
+local WHITE = colors.white
+local GRAY = colors.gray
+
+-- ===== ПЕРЕМЕННЫЕ ИГРЫ =====
+local playerX = math.floor(WIDTH / 2)  -- Позиция игрока
+local platform = {}                    -- Платформа (список блоков)
+local items = {}                       -- Предметы для сбора
+local score = 0
+local gameActive = true
+local fallSpeed = 1                    -- Скорость падения (увеличивается)
+local frameDelay = 0.1                 -- Задержка между кадрами
+
+-- ===== ФУНКЦИИ =====
+
+-- Очистка экрана
+local function clear()
+    term.clear()
+    term.setCursorPos(1, 1)
+end
+
+-- Отрисовка рамки
+local function drawBorder()
+    term.setTextColor(GRAY)
+    -- Верхняя граница
+    term.setCursorPos(1, 1)
+    write(string.rep("=", WIDTH + 2))
+    -- Боковые границы
+    for y = 2, HEIGHT + 1 do
+        term.setCursorPos(1, y)
+        write("|")
+        term.setCursorPos(WIDTH + 2, y)
+        write("|")
+    end
+    -- Нижняя граница
+    term.setCursorPos(1, HEIGHT + 2)
+    write(string.rep("=", WIDTH + 2))
+end
+
+-- Отрисовка счёта
+local function drawScore()
+    term.setTextColor(WHITE)
+    term.setCursorPos(2, HEIGHT + 3)
+    write("Счёт: " .. score)
+    
+    term.setCursorPos(2, HEIGHT + 4)
+    write("Скорость: " .. string.format("%.1f", 1/fallSpeed))
+end
+
+-- Отрисовка платформы
+local function drawPlatform()
+    term.setTextColor(GRAY)
+    for x = 1, WIDTH do
+        if platform[x] then
+            term.setCursorPos(x + 1, HEIGHT)
+            write(PLATFORM_CHAR)
+        end
+    end
+end
+
+-- Отрисовка предметов
+local function drawItems()
+    term.setTextColor(YELLOW)
+    for i, item in ipairs(items) do
+        if item.y <= HEIGHT then
+            term.setCursorPos(item.x + 1, item.y)
+            write(COLLECT_CHAR)
+        end
+    end
+end
+
+-- Отрисовка игрока
+local function drawPlayer()
+    term.setTextColor(RED)
+    term.setCursorPos(playerX + 1, HEIGHT - 1)
+    write(PLAYER_CHAR)
+end
+
+-- Проверка столкновения с предметом
+local function checkCollision()
+    for i = #items, 1, -1 do
+        local item = items[i]
+        if item.y >= HEIGHT - 1 and item.x == playerX then
+            -- Игрок собрал предмет
+            table.remove(items, i)
+            score = score + 1
+            
+            -- Увеличение скорости каждые 5 очков
+            if score % 5 == 0 then
+                fallSpeed = fallSpeed + 0.03
+                if frameDelay > 0.03 then
+                    frameDelay = frameDelay - 0.005
+                end
+            end
+            
+            return true
+        elseif item.y > HEIGHT then
+            -- Предмет упал за платформу
+            table.remove(items, i)
+        end
+    end
+    return false
+end
+
+-- Генерация нового предмета
+local function spawnItem()
+    local x = math.random(1, WIDTH)
+    table.insert(items, { x = x, y = 1 })
+end
+
+-- Обновление позиций предметов (падение)
+local function updateItems()
+    for _, item in ipairs(items) do
+        item.y = item.y + fallSpeed
+    end
+    
+    -- Падение игрока, если платформа разрушена
+    if not platform[playerX] then
+        gameActive = false
+    end
+end
+
+-- Генерация случайной платформы
+local function generatePlatform()
+    platform = {}
+    -- Минимум 60% платформы, максимум 100%
+    local coverage = math.random(60, 100) / 100
+    local filled = 0
+    
+    for x = 1, WIDTH do
+        if math.random() < coverage or filled < WIDTH * 0.3 then
+            platform[x] = true
+            filled = filled + 1
+        else
+            platform[x] = false
+        end
+    end
+    
+    -- Убедимся, что есть хотя бы один блок под игроком
+    if not platform[playerX] then
+        platform[playerX] = true
+    end
+end
+
+-- Обработка ввода
+local function handleInput()
+    local event, key = os.pullEvent("key")
+    if key == keys.left and playerX > 1 then
+        playerX = playerX - 1
+    elseif key == keys.right and playerX < WIDTH then
+        playerX = playerX + 1
+    end
+end
+
+-- Показать экран Game Over
+local function gameOver()
+    clear()
+    term.setTextColor(RED)
+    term.setCursorPos(WIDTH//2 - 4, HEIGHT//2 - 1)
+    write("GAME OVER")
+    term.setTextColor(WHITE)
+    term.setCursorPos(WIDTH//2 - 5, HEIGHT//2 + 1)
+    write("Счёт: " .. score)
+    term.setCursorPos(WIDTH//2 - 8, HEIGHT//2 + 3)
+    write("Нажмите R для рестарта")
+    term.setCursorPos(WIDTH//2 - 10, HEIGHT//2 + 4)
+    write("Любую другую клавишу для выхода")
+    
+    local event, key = os.pullEvent("key")
+    if key == keys.r then
+        -- Перезапуск
+        score = 0
+        fallSpeed = 1
+        frameDelay = 0.1
+        playerX = math.floor(WIDTH / 2)
+        items = {}
+        gameActive = true
+        generatePlatform()
+        main()
+    end
+end
+
+-- Анимация старта
+local function startAnimation()
+    clear()
+    term.setTextColor(RED)
+    term.setCursorPos(WIDTH//2 - 5, HEIGHT//2)
+    write("RED BALL")
+    term.setTextColor(WHITE)
+    term.setCursorPos(WIDTH//2 - 10, HEIGHT//2 + 2)
+    write("Стрелки влево/вправо")
+    term.setCursorPos(WIDTH//2 - 10, HEIGHT//2 + 3)
+    write("Собирайте звёзды")
+    term.setCursorPos(WIDTH//2 - 10, HEIGHT//2 + 4)
+    write("Не упадите!")
+    term.setCursorPos(WIDTH//2 - 10, HEIGHT//2 + 6)
+    write("Нажмите любую клавишу...")
+    
+    os.pullEvent("key")
+    generatePlatform()
+end
+
+-- Основной цикл игры
+function main()
+    startAnimation()
+    
+    -- Таймер для генерации предметов
+    local spawnTimer = 0
+    local spawnDelay = 0.8  -- Новый предмет каждые 0.8 секунд
+    
+    while gameActive do
+        clear()
+        drawBorder()
+        drawScore()
+        drawPlatform()
+        drawItems()
+        drawPlayer()
+        
+        -- Обновление предметов
+        updateItems()
+        
+        -- Генерация новых предметов
+        spawnTimer = spawnTimer + frameDelay
+        if spawnTimer >= spawnDelay then
+            spawnItem()
+            spawnTimer = 0
+        end
+        
+        checkCollision()
+        
+        -- Обработка ввода с таймаутом
+        local event, key = os.pullEventRaw("key")
+        if event == "key" then
+            if key == keys.left and playerX > 1 then
+                playerX = playerX - 1
+            elseif key == keys.right and playerX < WIDTH then
+                playerX = playerX + 1
+            end
+        end
+        
+        sleep(frameDelay)
+    end
+    
+    gameOver()
+end
+
+-- Запуск игры
+local function init()
+    term.clear()
+    term.setCursorBlink(false)
+    main()
+end
+
+-- Проверка наличия цветов (терминал может быть ч/б)
+if not term.isColor() then
+    print("ВНИМАНИЕ: Ваш терминал не поддерживает цвета")
+    print("Игра всё равно будет работать, но в чёрно-белом режиме")
+    sleep(2)
+end
+
+init()
